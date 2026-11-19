@@ -1,0 +1,19 @@
+name: Audiamp
+options:
+  bundleIdPrefix: com.vinidyoxes
+targets:
+  Audiamp:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Audiamp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vinidyoxes.audiamp
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UIBackgroundModes: audio
+        INFOPLIST_KEY_CFBundleDisplayName: Audiamp
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGNING_ALLOWED: NO
