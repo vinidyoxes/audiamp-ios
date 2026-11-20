@@ -19,6 +19,12 @@ jobs:
         run: xcodebuild -project Audiamp.xcodeproj -scheme Audiamp -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
       - name: Build unsigned device app
         run: xcodebuild -project Audiamp.xcodeproj -scheme Audiamp -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$BUILD_VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build
+      - name: Verify background audio in built app
+        run: |
+          APP_PLIST="build/Build/Products/Release-iphoneos/Audiamp.app/Info.plist"
+          echo "Background modes in packaged app:"
+          /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$APP_PLIST"
+          /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes:0" "$APP_PLIST" | grep -qx audio
       - name: Package unsigned IPA
         run: |
           mkdir -p Payload
