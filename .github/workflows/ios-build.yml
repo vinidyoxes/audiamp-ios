@@ -30,7 +30,11 @@ jobs:
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Audiamp.app Payload/
           zip -qr "Audiamp-v${BUILD_VERSION}-unsigned.ipa" Payload
+          test -s "Audiamp-v${BUILD_VERSION}-unsigned.ipa"
+          ls -lh "Audiamp-v${BUILD_VERSION}-unsigned.ipa"
       - uses: actions/upload-artifact@v4
         with:
           name: Audiamp-v${{ env.BUILD_VERSION }}-unsigned-ipa
-          path: Audiamp-v*-unsigned.ipa
+          path: Audiamp-v${{ env.BUILD_VERSION }}-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
