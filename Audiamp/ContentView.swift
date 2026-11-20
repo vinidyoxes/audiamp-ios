@@ -205,72 +205,139 @@ struct ContentView: View {
         }
     }
 
+    // Compact, height-aware player inspired by Poweramp's dense transport layout.
     private var playerScreen: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 26) {
-                    Spacer(minLength: 20)
-                    Image(systemName: "books.vertical.fill")
-                        .font(.system(size: 90, weight: .light))
-                        .foregroundStyle(.mint)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 260)
-                        .background(
-                            LinearGradient(colors: [.mint.opacity(0.25), .teal.opacity(0.08)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                            in: RoundedRectangle(cornerRadius: 26)
-                        )
+        GeometryReader { geometry in
+            let compact = geometry.size.height < 650
+            let coverSide = min(geometry.size.width - 92, max(130, geometry.size.height * (compact ? 0.29 : 0.35)))
+            VStack(spacing: compact ? 10 : 18) {
+                HStack {
+                    Button { selectedTab = 0 } label: {
+                        Label("Biblioteca", systemImage: "chevron.down")
+                            .font(.subheadline.weight(.medium))
+                    }
+                    Spacer()
+                    Text("REPRODUZINDO")
+                        .font(.caption2.weight(.semibold))
+                        .tracking(2)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button { importing = true } label: {
+                        Image(systemName: "plus")
+                            .font(.headline)
+                    }
+                    .accessibilityLabel("Importar audiobook")
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 0)
+
+                Image(systemName: "waveform")
+                    .font(.system(size: coverSide * 0.34, weight: .ultraLight))
+                    .foregroundStyle(.mint)
+                    .frame(width: coverSide, height: coverSide)
+                    .background(
+                        LinearGradient(
+                            colors: [.mint.opacity(0.22), .teal.opacity(0.07)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        in: RoundedRectangle(cornerRadius: 16)
+                    )
+                    .accessibilityHidden(true)
+
+                VStack(spacing: 4) {
                     Text(audio.title)
-                        .font(.title2.bold()).multilineTextAlignment(.center).lineLimit(3)
-                    VStack(spacing: 8) {
-                        Slider(value: Binding(
+                        .font(.system(size: compact ? 18 : 21, weight: .semibold))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                    Text("AUDIOBOOK")
+                        .font(.caption2.weight(.medium))
+                        .tracking(1.5)
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack(spacing: 3) {
+                    Slider(
+                        value: Binding(
                             get: { min(audio.currentTime, max(1, audio.duration)) },
                             set: { audio.seek($0) }
-                        ), in: 0...max(1, audio.duration))
-                        HStack {
-                            Text(format(audio.currentTime))
-                            Spacer()
-                            Text(format(audio.duration))
-                        }
-                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 42) {
-                        Button { audio.skip(-Double(skipInterval)) } label: {
-                            Image(systemName: "gobackward.\(skipInterval)")
-                        }
-                        Button { audio.toggle() } label: {
-                            Image(systemName: audio.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                                .font(.system(size: 70))
-                        }
-                        Button { audio.skip(Double(skipInterval)) } label: {
-                            Image(systemName: "goforward.\(skipInterval)")
-                        }
-                    }
-                    .font(.system(size: 31))
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.mint)
+                        ),
+                        in: 0...max(1, audio.duration)
+                    )
+                    .tint(.mint)
                     .disabled(audio.currentBookID == nil)
                     HStack {
-                        Label("Velocidade", systemImage: "speedometer")
+                        Text(format(audio.currentTime))
                         Spacer()
-                        Picker("Velocidade", selection: Binding(
-                            get: { audio.speed },
-                            set: { audio.setSpeed($0) }
-                        )) {
-                            ForEach([0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { value in
-                                Text(String(format: "%.2gx", value)).tag(Float(value))
-                            }
-                        }.pickerStyle(.menu)
+                        Text("-" + format(max(0, audio.duration - audio.currentTime)))
                     }
-                    Button { importing = true } label: {
-                        Label("Importar audiobook", systemImage: "plus.circle.fill")
-                            .frame(maxWidth: .infinity)
-                    }.buttonStyle(.borderedProminent)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
                 }
-                .padding(24)
+
+                HStack(spacing: 0) {
+                    Spacer()
+                    Button { audio.skip(-Double(skipInterval)) } label: {
+                        skipButton(backward: true)
+                    }
+                    Spacer()
+                    Button { audio.toggle() } label: {
+                        Image(systemName: audio.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                            .font(.system(size: compact ? 58 : 66))
+                            .foregroundStyle(.mint)
+                    }
+                    .accessibilityLabel(audio.isPlaying ? "Pausar" : "Reproduzir")
+                    Spacer()
+                    Button { audio.skip(Double(skipInterval)) } label: {
+                        skipButton(backward: false)
+                    }
+                    Spacer()
+                }
+                .buttonStyle(.plain)
+                .disabled(audio.currentBookID == nil)
+
+                HStack {
+                    Image(systemName: "speedometer")
+                        .foregroundStyle(.secondary)
+                    Text("Velocidade")
+                        .font(.subheadline)
+                    Spacer()
+                    Picker("Velocidade", selection: Binding(
+                        get: { audio.speed },
+                        set: { audio.setSpeed($0) }
+                    )) {
+                        ForEach([0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { value in
+                            Text(String(format: "%.2gx", value)).tag(Float(value))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(.mint)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 42)
+                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+
+                Spacer(minLength: 0)
             }
-            .navigationTitle("Reprodutor")
+            .padding(.horizontal, 22)
+            .padding(.top, compact ? 8 : 16)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func skipButton(backward: Bool) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: backward ? "gobackward" : "goforward")
+                .font(.system(size: 27))
+            Text("\(skipInterval)s")
+                .font(.caption2.weight(.semibold))
+        }
+        .foregroundStyle(.primary)
+        .frame(width: 62, height: 55)
+        .accessibilityLabel(backward ? "Voltar \(skipInterval) segundos" : "Avançar \(skipInterval) segundos")
     }
 
     private var settingsScreen: some View {
