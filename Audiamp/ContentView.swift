@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @EnvironmentObject private var audio: AudioPlayer
     @State private var importing = false
+    @State private var importError: String?
 
     var body: some View {
         NavigationStack {
@@ -52,8 +53,34 @@ struct ContentView: View {
             .padding(24)
             .navigationTitle("Audiamp")
             .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .mp3, .mpeg4Audio], allowsMultipleSelection: false) { result in
-                guard case .success(let urls) = result, let url = urls.first else { return }
-                audio.load(url)
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else {
+                        importError = "Nenhum arquivo foi selecionado."
+                        return
+                    }
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    do {
+                        let destination = FileManager.default.temporaryDirectory
+                            .appendingPathComponent(UUID().uuidString)
+                            .appendingPathExtension(url.pathExtension)
+                        try FileManager.default.copyItem(at: url, to: destination)
+                        audio.load(destination)
+                    } catch {
+                        importError = "Não foi possível importar o áudio: \\(error.localizedDescription)"
+                    }
+                case .failure(let error):
+                    importError = "Erro ao selecionar arquivo: \\(error.localizedDescription)"
+                }
+            }
+            .alert("Falha na importação", isPresented: Binding(
+                get: { importError != nil },
+                set: { if !$0 { importError = nil } }
+            )) {
+                Button("OK") { importError = nil }
+            } message: {
+                Text(importError ?? "")
             }
         }
     }
