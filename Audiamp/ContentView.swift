@@ -134,9 +134,21 @@ struct ContentView: View {
         NavigationStack {
             Group {
                 if library.books.isEmpty {
-                    ContentUnavailableView("Sua biblioteca está vazia",
-                        systemImage: "books.vertical",
-                        description: Text("Importe um audiobook uma vez para encontrá-lo aqui sempre que voltar."))
+                    VStack(spacing: 14) {
+                        Image(systemName: "books.vertical")
+                            .font(.system(size: 48))
+                            .foregroundStyle(.secondary)
+                        Text("Sua biblioteca está vazia")
+                            .font(.title3.bold())
+                        Text("Importe um audiobook uma vez para encontrá-lo aqui sempre que voltar.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button("Importar audiobook") { importing = true }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List {
                         ForEach(library.books) { book in
