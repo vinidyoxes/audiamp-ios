@@ -208,9 +208,10 @@ struct ContentView: View {
     // Compact, height-aware player inspired by Poweramp's dense transport layout.
     private var playerScreen: some View {
         GeometryReader { geometry in
-            let compact = geometry.size.height < 650
-            let coverSide = min(geometry.size.width - 92, max(130, geometry.size.height * (compact ? 0.29 : 0.35)))
-            VStack(spacing: compact ? 10 : 18) {
+            let compact = geometry.size.height < 720
+            let tight = geometry.size.height < 580
+            let coverSide = min(geometry.size.width - 92, max(90, geometry.size.height * (tight ? 0.19 : compact ? 0.24 : 0.30)))
+            VStack(spacing: tight ? 6 : compact ? 10 : 16) {
                 HStack {
                     Button { selectedTab = 0 } label: {
                         Label("Biblioteca", systemImage: "chevron.down")
@@ -248,7 +249,7 @@ struct ContentView: View {
 
                 VStack(spacing: 4) {
                     Text(audio.title)
-                        .font(.system(size: compact ? 18 : 21, weight: .semibold))
+                        .font(.system(size: tight ? 16 : compact ? 18 : 21, weight: .semibold))
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
@@ -285,7 +286,7 @@ struct ContentView: View {
                     Spacer()
                     Button { audio.toggle() } label: {
                         Image(systemName: audio.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: compact ? 58 : 66))
+                            .font(.system(size: tight ? 48 : compact ? 58 : 66))
                             .foregroundStyle(.mint)
                     }
                     .accessibilityLabel(audio.isPlaying ? "Pausar" : "Reproduzir")
@@ -322,8 +323,8 @@ struct ContentView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 22)
-            .padding(.top, compact ? 8 : 16)
-            .padding(.bottom, 8)
+            .padding(.top, tight ? 4 : compact ? 8 : 16)
+            .padding(.bottom, tight ? 2 : 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
