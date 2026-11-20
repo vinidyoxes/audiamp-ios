@@ -84,6 +84,13 @@ final class AudioPlayer: ObservableObject {
     }
 
     func play() {
+        guard player != nil else { return }
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            NSLog("Audiamp: unable to activate playback audio session: %@", error.localizedDescription)
+        }
         player?.play()
         player?.rate = speed
         isPlaying = player != nil
