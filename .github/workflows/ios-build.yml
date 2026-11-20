@@ -13,6 +13,10 @@ jobs:
           echo "BUILD_VERSION=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Generate app icon
+        run: |
+          swift scripts/generate_app_icon.swift
+          test -s Audiamp/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
       - name: Generate project
         run: xcodegen generate
       - name: Compile for iOS simulator
