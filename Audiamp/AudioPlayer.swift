@@ -12,6 +12,8 @@ final class AudioPlayer: ObservableObject {
     private var observer: Any?
     private var currentURL: URL?
     private var scopedURL: URL?
+    @Published var currentBookID: String?
+    private var resumeWork: DispatchWorkItem?
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
@@ -19,13 +21,14 @@ final class AudioPlayer: ObservableObject {
         configureRemoteCommands()
     }
 
-    func load(_ url: URL) {
+    func load(_ url: URL, bookID: String? = nil) {
         if let old = scopedURL { old.stopAccessingSecurityScopedResource() }
         scopedURL = url.startAccessingSecurityScopedResource() ? url : nil
         if let observer, let player { player.removeTimeObserver(observer) }
         observer = nil
         player?.pause()
         currentURL = url
+        currentBookID = bookID ?? url.lastPathComponent
         title = url.deletingPathExtension().lastPathComponent
         let item = AVPlayerItem(url: url)
         player = AVPlayer(playerItem: item)
@@ -35,6 +38,7 @@ final class AudioPlayer: ObservableObject {
                 self.currentTime = max(0, time.seconds.isFinite ? time.seconds : 0)
                 let seconds = player.currentItem?.duration.seconds ?? 0
                 self.duration = seconds.isFinite ? max(0, seconds) : 0
+                self.scheduleProgressSave()
                 self.updateNowPlaying()
             }
         }
@@ -43,7 +47,17 @@ final class AudioPlayer: ObservableObject {
         play()
     }
 
-    private var progressKey: String { "position:" + (currentURL?.absoluteString ?? "") }
+    private var progressKey: String { "position:" + (currentBookID ?? "") }
+
+    private func scheduleProgressSave() {
+        resumeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.currentBookID != nil else { return }
+            UserDefaults.standard.set(self.currentTime, forKey: self.progressKey)
+        }
+        resumeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
 
     func play() {
         player?.play()
@@ -103,6 +117,7 @@ final class AudioPlayer: ObservableObject {
     }
 
     deinit {
+        resumeWork?.cancel()
         if let observer, let player { player.removeTimeObserver(observer) }
         scopedURL?.stopAccessingSecurityScopedResource()
     }
