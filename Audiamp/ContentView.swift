@@ -300,25 +300,33 @@ struct ContentView: View {
                 .disabled(audio.currentBookID == nil)
 
                 HStack {
-                    Image(systemName: "speedometer")
-                        .foregroundStyle(.secondary)
-                    Text("Velocidade")
-                        .font(.subheadline)
                     Spacer()
-                    Picker("Velocidade", selection: Binding(
-                        get: { audio.speed },
-                        set: { audio.setSpeed($0) }
-                    )) {
+                    Menu {
                         ForEach([0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { value in
-                            Text(String(format: "%.2gx", value)).tag(Float(value))
+                            Button {
+                                audio.setSpeed(Float(value))
+                            } label: {
+                                if audio.speed == Float(value) {
+                                    Label(String(format: "%.2gx", value), systemImage: "checkmark")
+                                } else {
+                                    Text(String(format: "%.2gx", value))
+                                }
+                            }
                         }
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "speedometer")
+                                .font(.subheadline)
+                            Text(String(format: "%.2gx", Double(audio.speed)))
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(.mint)
+                        .padding(.horizontal, 12)
+                        .frame(height: 34)
+                        .background(Color.secondary.opacity(0.08), in: Capsule())
                     }
-                    .pickerStyle(.menu)
-                    .tint(.mint)
+                    .accessibilityLabel("Velocidade de reprodução")
                 }
-                .padding(.horizontal, 12)
-                .frame(height: 42)
-                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
 
                 Spacer(minLength: 0)
             }
