@@ -21,7 +21,9 @@ final class AudioPlayer: ObservableObject {
         configureRemoteCommands()
     }
 
-    func load(_ url: URL, bookID: String? = nil) {
+    func load(_ url: URL, bookID: String? = nil, displayTitle: String? = nil, autoplay: Bool = true) {
+        saveProgress()
+        resumeWork?.cancel()
         if let old = scopedURL { old.stopAccessingSecurityScopedResource() }
         scopedURL = url.startAccessingSecurityScopedResource() ? url : nil
         if let observer, let player { player.removeTimeObserver(observer) }
@@ -29,7 +31,7 @@ final class AudioPlayer: ObservableObject {
         player?.pause()
         currentURL = url
         currentBookID = bookID ?? url.lastPathComponent
-        title = url.deletingPathExtension().lastPathComponent
+        title = displayTitle ?? url.deletingPathExtension().lastPathComponent
         let item = AVPlayerItem(url: url)
         player = AVPlayer(playerItem: item)
         if let player {
@@ -43,8 +45,30 @@ final class AudioPlayer: ObservableObject {
             }
         }
         let saved = UserDefaults.standard.double(forKey: progressKey)
-        seek(saved)
-        play()
+        currentTime = saved
+        player?.seek(to: CMTime(seconds: saved, preferredTimescale: 600))
+        if autoplay { play() } else { isPlaying = false; updateNowPlaying() }
+    }
+
+    private func saveProgress() {
+        guard currentBookID != nil else { return }
+        UserDefaults.standard.set(currentTime, forKey: progressKey)
+    }
+
+    func unload() {
+        saveProgress()
+        resumeWork?.cancel()
+        if let observer, let player { player.removeTimeObserver(observer) }
+        observer = nil
+        player?.pause()
+        player = nil
+        currentBookID = nil
+        currentURL = nil
+        title = "Nenhum audiobook"
+        isPlaying = false
+        currentTime = 0
+        duration = 0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
     private var progressKey: String { "position:" + (currentBookID ?? "") }
@@ -69,7 +93,7 @@ final class AudioPlayer: ObservableObject {
     func pause() {
         player?.pause()
         isPlaying = false
-        UserDefaults.standard.set(currentTime, forKey: progressKey)
+        saveProgress()
         updateNowPlaying()
     }
 
@@ -96,10 +120,10 @@ final class AudioPlayer: ObservableObject {
         let commands = MPRemoteCommandCenter.shared()
         commands.playCommand.addTarget { [weak self] _ in self?.play(); return .success }
         commands.pauseCommand.addTarget { [weak self] _ in self?.pause(); return .success }
-        commands.skipForwardCommand.preferredIntervals = [30]
-        commands.skipBackwardCommand.preferredIntervals = [10]
-        commands.skipForwardCommand.addTarget { [weak self] _ in self?.skip(30); return .success }
-        commands.skipBackwardCommand.addTarget { [weak self] _ in self?.skip(-10); return .success }
+        commands.skipForwardCommand.preferredIntervals = [NSNumber(value: UserDefaults.standard.integer(forKey: "audiamp.skipInterval") == 0 ? 15 : UserDefaults.standard.integer(forKey: "audiamp.skipInterval"))]
+        commands.skipBackwardCommand.preferredIntervals = commands.skipForwardCommand.preferredIntervals
+        commands.skipForwardCommand.addTarget { [weak self] _ in self?.skip(Double(UserDefaults.standard.integer(forKey: "audiamp.skipInterval") == 0 ? 15 : UserDefaults.standard.integer(forKey: "audiamp.skipInterval"))); return .success }
+        commands.skipBackwardCommand.addTarget { [weak self] _ in self?.skip(-Double(UserDefaults.standard.integer(forKey: "audiamp.skipInterval") == 0 ? 15 : UserDefaults.standard.integer(forKey: "audiamp.skipInterval"))); return .success }
         commands.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             self?.seek(event.positionTime)
