@@ -73,7 +73,7 @@ final class AudioPlayer: ObservableObject {
     ) {
         saveProgress()
         queue = newQueue.isEmpty ? [source] : newQueue
-        prepare(source, autoplay: autoplay, resume: resume ?? source.kind == .audiobook)
+        prepare(source, autoplay: autoplay, resume: resume ?? (source.kind == .audiobook))
     }
 
     func playQueueItem(id: String) {
