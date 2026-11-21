@@ -27,5 +27,14 @@ Offline-first native iOS audiobook player with Google Drive as an optional cloud
 ## Proposed folders
 `Audiamp/App`, `Audiamp/Models`, `Audiamp/Views`, `Audiamp/Playback`, `Audiamp/Drive`, `Audiamp/Persistence`, `Audiamp/Resources`, `.github/workflows`.
 
+## Implemented foundation
+- Unified `MediaItem` catalog for music and audiobooks, including v1 catalog migration.
+- Multi-file local import with embedded title, artist, album and duration metadata.
+- Persistent favorites, listening history, progress and bookmarks.
+- Queue navigation, shuffle, repeat, sleep timer and media-center remote commands.
+- Custom SwiftUI library, mini player, Now Playing and settings surfaces.
+
 ## Next milestone
-Commit a minimal Xcode project and compile it on a macOS runner, then validate playback on an iPhone.
+Compile on a macOS runner and validate playback, background controls, metadata extraction and the
+document picker on a physical iPhone. After that, add embedded artwork persistence and decide whether
+the audio engine should move from `AVPlayer` to `AVAudioEngine` for a real multi-band equalizer.
