@@ -1,8 +1,17 @@
 name: iOS build
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Audiamp/**'
+      - 'project.yml'
+      - 'scripts/generate_app_icon.swift'
+      - '.github/workflows/ios-build.yml'
   push:
     branches: [main]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: macos-15
@@ -36,9 +45,10 @@ jobs:
           zip -qr "Audiamp-v${BUILD_VERSION}-unsigned.ipa" Payload
           test -s "Audiamp-v${BUILD_VERSION}-unsigned.ipa"
           ls -lh "Audiamp-v${BUILD_VERSION}-unsigned.ipa"
-      - uses: actions/upload-artifact@v4
+      - name: Upload IPA without a ZIP wrapper
+        uses: actions/upload-artifact@v7
         with:
-          name: Audiamp-v${{ env.BUILD_VERSION }}-unsigned-ipa
           path: Audiamp-v${{ env.BUILD_VERSION }}-unsigned.ipa
+          archive: false
           if-no-files-found: error
           retention-days: 14
