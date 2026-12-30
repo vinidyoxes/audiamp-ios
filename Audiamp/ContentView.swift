@@ -9,8 +9,8 @@ private enum AppSection: String, CaseIterable, Hashable {
 
     var icon: String {
         switch self {
-        case .library: return "square.grid.2x2.fill"
-        case .player: return "waveform.circle.fill"
+        case .library: return "book"
+        case .player: return "waveform"
         case .settings: return "slider.horizontal.3"
         }
     }
@@ -340,306 +340,6 @@ private struct MediaRow: View {
     }
 }
 
-private struct NowPlayingScreen: View {
-    @ObservedObject var library: MediaLibrary
-    @ObservedObject var audio: AudioPlayer
-    @AppStorage("audiamp.skipInterval") private var skipInterval = 15
-    @State private var showQueue = false
-    @State private var showSleepTimer = false
-
-    private var currentItem: MediaItem? { library.item(id: audio.currentItemID) }
-
-    var body: some View {
-        ZStack {
-            if let artworkURL = audio.artworkURL,
-               let image = UIImage(contentsOfFile: artworkURL.path) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: 55)
-                    .scaleEffect(1.25)
-                    .opacity(0.34)
-                    .ignoresSafeArea()
-                LinearGradient(
-                    colors: [Color.black.opacity(0.22), AudiampTheme.background.opacity(0.78), AudiampTheme.background],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .ignoresSafeArea()
-            } else {
-                LinearGradient(
-                    colors: [AudiampTheme.accent.opacity(0.24), AudiampTheme.background, AudiampTheme.background],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
-            }
-
-            if audio.currentItemID == nil {
-                emptyPlayer
-            } else {
-                GeometryReader { geometry in
-                    let compact = geometry.size.height < 650
-                    ScrollView {
-                        VStack(spacing: compact ? 13 : 20) {
-                            playerHeader
-                            MediaArtwork(
-                                title: audio.title,
-                                kind: audio.kind,
-                                size: min(geometry.size.width - 72, compact ? 245 : 330),
-                                hero: true,
-                                artworkURL: audio.artworkURL
-                            )
-                            .gesture(
-                                DragGesture(minimumDistance: 35)
-                                    .onEnded { value in
-                                        if value.translation.width < -60 { audio.next() }
-                                        if value.translation.width > 60 { audio.previous() }
-                                    }
-                            )
-                            trackInfo
-                            timeline
-                            transport
-                            utilityControls
-                            if audio.kind == .audiobook { audiobookControls }
-                        }
-                        .padding(.horizontal, 24)
-                        .padding(.top, 12)
-                        .padding(.bottom, 18)
-                    }
-                    .scrollIndicators(.hidden)
-                }
-            }
-        }
-        .sheet(isPresented: $showQueue) { queueSheet }
-        .confirmationDialog("Sleep timer", isPresented: $showSleepTimer, titleVisibility: .visible) {
-            ForEach([15, 30, 45, 60, 90], id: \.self) { minutes in
-                Button("\(minutes) minutos") { audio.startSleepTimer(minutes: minutes) }
-            }
-            if audio.sleepTimerEnd != nil {
-                Button("Cancelar timer", role: .destructive) { audio.cancelSleepTimer() }
-            }
-        }
-    }
-
-    private var playerHeader: some View {
-        HStack {
-            Button { showQueue = true } label: {
-                Image(systemName: "list.bullet")
-            }
-            Spacer()
-            VStack(spacing: 2) {
-                Text("REPRODUZINDO AGORA")
-                    .font(.system(size: 10, weight: .bold))
-                    .tracking(1.8)
-                Text(audio.kind.title)
-                    .font(.caption2)
-                    .foregroundStyle(AudiampTheme.secondaryText)
-            }
-            Spacer()
-            Menu {
-                if let id = audio.currentItemID {
-                    Button { library.toggleFavorite(id) } label: {
-                        Label(currentItem?.isFavorite == true ? "Desfavoritar" : "Favoritar", systemImage: "heart")
-                    }
-                }
-                Button { audio.addBookmark() } label: {
-                    Label("Adicionar bookmark", systemImage: "bookmark")
-                }
-                Button { showSleepTimer = true } label: {
-                    Label("Sleep timer", systemImage: "moon.zzz")
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-        }
-        .font(.headline)
-        .foregroundStyle(.white)
-        .frame(height: 34)
-    }
-
-    private var trackInfo: some View {
-        VStack(spacing: 5) {
-            Text(audio.title)
-                .font(.system(size: 22, weight: .bold, design: .rounded))
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-            Text(audio.artist.isEmpty ? "Artista desconhecido" : audio.artist)
-                .font(.subheadline)
-                .foregroundStyle(AudiampTheme.secondaryText)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private var timeline: some View {
-        VStack(spacing: 5) {
-            Slider(
-                value: Binding(
-                    get: { min(audio.currentTime, max(1, audio.duration)) },
-                    set: { audio.seek($0) }
-                ),
-                in: 0...max(1, audio.duration)
-            )
-            .tint(AudiampTheme.accent)
-            HStack {
-                Text(formatTime(audio.currentTime))
-                Spacer()
-                if audio.sleepTimerEnd != nil {
-                    Label(formatCompact(audio.sleepTimerRemaining), systemImage: "moon.zzz.fill")
-                        .foregroundStyle(AudiampTheme.accent)
-                }
-                Spacer()
-                Text("-" + formatTime(max(0, audio.duration - audio.currentTime)))
-            }
-            .font(.caption2.monospacedDigit())
-            .foregroundStyle(AudiampTheme.secondaryText)
-        }
-    }
-
-    private var transport: some View {
-        HStack(spacing: 28) {
-            Button { audio.previous() } label: {
-                Image(systemName: "backward.end.fill")
-                    .font(.system(size: 27))
-            }
-            Button { audio.toggle() } label: {
-                Image(systemName: audio.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 30, weight: .black))
-                    .offset(x: audio.isPlaying ? 0 : 2)
-                    .frame(width: 76, height: 76)
-                    .background(AudiampTheme.accent, in: Circle())
-                    .foregroundStyle(.black)
-                    .shadow(color: AudiampTheme.accent.opacity(0.25), radius: 20)
-            }
-            .accessibilityLabel(audio.isPlaying ? "Pausar" : "Reproduzir")
-            Button { audio.next() } label: {
-                Image(systemName: "forward.end.fill")
-                    .font(.system(size: 27))
-            }
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white)
-    }
-
-    private var utilityControls: some View {
-        HStack {
-            PlayerUtilityButton(
-                icon: "shuffle",
-                title: "Aleatório",
-                active: audio.isShuffling,
-                action: audio.toggleShuffle
-            )
-            Spacer()
-            PlayerUtilityButton(icon: "list.bullet", title: "Fila", active: false) { showQueue = true }
-            Spacer()
-            PlayerUtilityButton(
-                icon: audio.repeatMode.icon,
-                title: audio.repeatMode == .off ? "Repetir" : audio.repeatMode.accessibilityLabel,
-                active: audio.repeatMode != .off,
-                action: audio.cycleRepeatMode
-            )
-            Spacer()
-            PlayerUtilityButton(
-                icon: currentItem?.isFavorite == true ? "heart.fill" : "heart",
-                title: "Favorito",
-                active: currentItem?.isFavorite == true
-            ) {
-                if let id = audio.currentItemID { library.toggleFavorite(id) }
-            }
-        }
-        .padding(.horizontal, 4)
-    }
-
-    private var audiobookControls: some View {
-        HStack(spacing: 10) {
-            Button { audio.skip(-Double(skipInterval)) } label: {
-                Label("\(skipInterval)s", systemImage: "gobackward")
-            }
-            Menu {
-                ForEach([0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5], id: \.self) { value in
-                    Button { audio.setSpeed(Float(value)) } label: {
-                        if audio.speed == Float(value) {
-                            Label(String(format: "%.2gx", value), systemImage: "checkmark")
-                        } else {
-                            Text(String(format: "%.2gx", value))
-                        }
-                    }
-                }
-            } label: {
-                Label(String(format: "%.2gx", Double(audio.speed)), systemImage: "speedometer")
-            }
-            Button { audio.skip(Double(skipInterval)) } label: {
-                Label("\(skipInterval)s", systemImage: "goforward")
-            }
-        }
-        .font(.caption.weight(.bold))
-        .labelStyle(.titleAndIcon)
-        .buttonStyle(AudiampPillButtonStyle())
-    }
-
-    private var queueSheet: some View {
-        NavigationStack {
-            List {
-                Section("Fila") {
-                    ForEach(audio.queue) { source in
-                        Button { audio.playQueueItem(id: source.id); showQueue = false } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: source.id == audio.currentItemID ? "waveform" : source.kind.icon)
-                                    .foregroundStyle(source.id == audio.currentItemID ? AudiampTheme.accent : .secondary)
-                                    .frame(width: 24)
-                                VStack(alignment: .leading) {
-                                    Text(source.title).lineLimit(1)
-                                    Text(source.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                            }
-                        }
-                        .foregroundStyle(.primary)
-                    }
-                }
-                if !audio.bookmarks.isEmpty {
-                    Section("Bookmarks") {
-                        ForEach(audio.bookmarks, id: \.self) { bookmark in
-                            HStack {
-                                Button {
-                                    audio.seek(bookmark)
-                                    showQueue = false
-                                } label: {
-                                    Label(formatTime(bookmark), systemImage: "bookmark.fill")
-                                        .foregroundStyle(.primary)
-                                }
-                                Spacer()
-                                Button(role: .destructive) {
-                                    audio.removeBookmark(bookmark)
-                                } label: {
-                                    Image(systemName: "trash")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(AudiampTheme.background)
-            .navigationTitle("Fila de reprodução")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-    }
-
-    private var emptyPlayer: some View {
-        VStack(spacing: 18) {
-            MediaArtwork(title: "Audiamp", kind: .music, size: 220, hero: true)
-            Text("Nada reproduzindo").font(.title2.bold())
-            Text("Escolha uma música ou audiobook na sua biblioteca.")
-                .foregroundStyle(AudiampTheme.secondaryText)
-                .multilineTextAlignment(.center)
-        }
-        .padding(30)
-    }
-}
-
 private struct SettingsScreen: View {
     @ObservedObject var library: MediaLibrary
     @ObservedObject var audio: AudioPlayer
@@ -731,83 +431,6 @@ private struct StatRow: View {
     }
 }
 
-private struct MediaArtwork: View {
-    let title: String
-    let kind: MediaKind
-    let size: CGFloat
-    var hero = false
-    var artworkURL: URL? = nil
-
-    private var initials: String {
-        let words = title.split(separator: " ").prefix(2)
-        let value = words.compactMap(\.first).map(String.init).joined()
-        return value.isEmpty ? "A" : value.uppercased()
-    }
-
-    var body: some View {
-        ZStack {
-            if let artworkURL, let image = UIImage(contentsOfFile: artworkURL.path) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                LinearGradient(
-                    colors: [AudiampTheme.accent, Color(red: 0.48, green: 0.08, blue: 0.16), AudiampTheme.surface],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                Circle()
-                    .stroke(Color.white.opacity(0.11), lineWidth: hero ? 16 : 5)
-                    .frame(width: size * 0.66)
-                Circle()
-                    .stroke(Color.black.opacity(0.25), lineWidth: hero ? 8 : 3)
-                    .frame(width: size * 0.42)
-                Text(initials)
-                    .font(.system(size: size * (hero ? 0.18 : 0.22), weight: .black, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.88))
-                VStack {
-                    Spacer()
-                    HStack {
-                        Spacer()
-                        Image(systemName: kind.icon)
-                            .font(.system(size: max(9, size * 0.10), weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: max(20, size * 0.20), height: max(20, size * 0.20))
-                            .background(AudiampTheme.accentSoft, in: Circle())
-                    }
-                }
-                .padding(size * 0.08)
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: hero ? 24 : 12, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: hero ? 24 : 12, style: .continuous)
-                .stroke(Color.white.opacity(0.09), lineWidth: 1)
-        }
-        .shadow(color: .black.opacity(hero ? 0.42 : 0.2), radius: hero ? 28 : 8, y: hero ? 16 : 4)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct PlayerUtilityButton: View {
-    let icon: String
-    let title: String
-    let active: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 17, weight: .semibold))
-                Text(title).font(.system(size: 9, weight: .medium)).lineLimit(1)
-            }
-            .foregroundStyle(active ? AudiampTheme.accent : AudiampTheme.secondaryText)
-            .frame(minWidth: 54)
-        }
-    }
-}
-
 private struct MiniPlayer: View {
     @ObservedObject var audio: AudioPlayer
     let open: () -> Void
@@ -845,34 +468,38 @@ private struct BottomDock: View {
     @Binding var section: AppSection
 
     var body: some View {
-        HStack {
+        HStack(spacing: 0) {
             ForEach(AppSection.allCases, id: \.self) { item in
+                let selected = section == item
                 Button { section = item } label: {
                     VStack(spacing: 4) {
-                        Image(systemName: item.icon).font(.system(size: 19, weight: .semibold))
-                        Text(item.rawValue).font(.system(size: 10, weight: .semibold))
+                        Group {
+                            if item == .player {
+                                WaveMark()
+                            } else {
+                                Image(systemName: item.icon)
+                                    .font(.system(size: 18, weight: .medium))
+                            }
+                        }
+                        .frame(width: 54, height: 30)
+                        .background(selected ? AudiampTheme.accentSurface : Color.clear, in: Capsule())
+                        Text(item.rawValue)
+                            .font(.caption.weight(selected ? .bold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
-                    .foregroundStyle(section == item ? AudiampTheme.accent : AudiampTheme.secondaryText)
+                    .foregroundStyle(selected ? AudiampTheme.accent : AudiampTheme.secondaryText)
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
                 }
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(.top, 10)
-        .padding(.bottom, 5)
-        .background(.ultraThinMaterial)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(AudiampTheme.elevated.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(AudiampTheme.separator).frame(height: 1) }
-    }
-}
-
-private struct AudiampPillButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(configuration.isPressed ? AudiampTheme.accent : .white)
-            .padding(.horizontal, 11)
-            .frame(height: 38)
-            .background(AudiampTheme.surface, in: Capsule())
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
     }
 }
 
@@ -908,15 +535,6 @@ private struct AudioDocumentPicker: UIViewControllerRepresentable {
             completion(.success([]))
         }
     }
-}
-
-private func formatTime(_ seconds: Double) -> String {
-    guard seconds.isFinite else { return "00:00" }
-    let value = Int(max(0, seconds))
-    if value >= 3600 {
-        return String(format: "%d:%02d:%02d", value / 3600, (value / 60) % 60, value % 60)
-    }
-    return String(format: "%02d:%02d", value / 60, value % 60)
 }
 
 private func formatCompact(_ seconds: Double) -> String {

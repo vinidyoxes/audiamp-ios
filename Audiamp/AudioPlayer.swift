@@ -84,6 +84,7 @@ final class AudioPlayer: ObservableObject {
     private func prepare(_ source: PlaybackSource, autoplay: Bool, resume: Bool) {
         saveProgress()
         tearDownCurrentPlayer(save: false)
+        duration = 0
         currentItemID = source.id
         title = source.title
         artist = source.artist
@@ -102,6 +103,7 @@ final class AudioPlayer: ObservableObject {
         ) { [weak self, weak newPlayer] time in
             guard let self, let newPlayer else { return }
             Task { @MainActor in
+                guard self.player === newPlayer else { return }
                 self.currentTime = time.seconds.isFinite ? max(0, time.seconds) : 0
                 let itemDuration = newPlayer.currentItem?.duration.seconds ?? 0
                 self.duration = itemDuration.isFinite ? max(0, itemDuration) : 0

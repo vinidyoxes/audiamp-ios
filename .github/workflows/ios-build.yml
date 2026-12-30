@@ -1,16 +1,32 @@
 name: iOS build
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Audiamp/**'
+      - 'project.yml'
+      - 'scripts/generate_app_icon.swift'
+      - 'scripts/feather_source.py'
+      - '.github/workflows/ios-build.yml'
   push:
     branches: [main]
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: macos-15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Set build version
+        id: version
         run: |
           echo "BUILD_VERSION=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "version=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate app icon
@@ -36,9 +52,55 @@ jobs:
           zip -qr "Audiamp-v${BUILD_VERSION}-unsigned.ipa" Payload
           test -s "Audiamp-v${BUILD_VERSION}-unsigned.ipa"
           ls -lh "Audiamp-v${BUILD_VERSION}-unsigned.ipa"
-      - uses: actions/upload-artifact@v4
+      - name: Validate IPA metadata and generate Feather source
+        run: |
+          python3 scripts/feather_source.py
+          cp Audiamp/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png icon.png
+      - uses: actions/upload-artifact@v7
         with:
-          name: Audiamp-v${{ env.BUILD_VERSION }}-unsigned-ipa
-          path: Audiamp-v${{ env.BUILD_VERSION }}-unsigned.ipa
+          name: feather-source
+          path: |
+            feather.json
+            icon.png
           if-no-files-found: error
           retention-days: 14
+      - name: Upload IPA without a ZIP wrapper
+        uses: actions/upload-artifact@v7
+        with:
+          path: Audiamp-v${{ env.BUILD_VERSION }}-unsigned.ipa
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: audiamp-releases
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: feather-source
+      - uses: actions/download-artifact@v8
+        with:
+          name: Audiamp-v${{ env.VERSION }}-unsigned.ipa
+      - name: Publish versioned IPA and Feather source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test -s icon.png
+          test "$(stat -c %s "Audiamp-v$VERSION-unsigned.ipa")" = "$(jq -er '.apps[0].versions[0].size' feather.json)"
+          main_sha="$(gh api "repos/$GH_REPO/commits/main" --jq .sha)"
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is already on main."
+            exit 0
+          fi
+          gh release create "v$VERSION" --repo "$GH_REPO" --target "$GITHUB_SHA" --latest \
+            --title "Audiamp $VERSION" --notes "IPA sem assinatura para iOS 16 ou superior. Importe e assine no Feather." \
+            "Audiamp-v$VERSION-unsigned.ipa" feather.json icon.png
