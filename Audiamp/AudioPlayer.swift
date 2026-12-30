@@ -10,7 +10,7 @@ struct PlaybackSource: Identifiable, Equatable {
     let artist: String
     let album: String
     let kind: MediaKind
-    let artworkURL: URL?
+    var artworkURL: URL?
 }
 
 enum RepeatMode: String, CaseIterable {
@@ -74,6 +74,13 @@ final class AudioPlayer: ObservableObject {
         saveProgress()
         queue = newQueue.isEmpty ? [source] : newQueue
         prepare(source, autoplay: autoplay, resume: resume ?? (source.kind == .audiobook))
+    }
+
+    func updateArtwork(for id: String, url: URL?) {
+        if let index = queue.firstIndex(where: { $0.id == id }) {
+            queue[index].artworkURL = url
+        }
+        if currentItemID == id { artworkURL = url }
     }
 
     func playQueueItem(id: String) {
@@ -165,7 +172,8 @@ final class AudioPlayer: ObservableObject {
     func seek(_ seconds: Double) {
         guard seconds.isFinite else { return }
         let value = max(0, duration > 0 ? min(seconds, duration) : seconds)
-        player?.seek(to: CMTime(seconds: value, preferredTimescale: 600))
+        player?.seek(to: CMTime(seconds: value, preferredTimescale: 600),
+                     toleranceBefore: .zero, toleranceAfter: .zero)
         currentTime = value
         saveProgress()
         updateNowPlaying()

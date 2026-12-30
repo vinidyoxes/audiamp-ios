@@ -29,6 +29,7 @@ struct ContentView: View {
     @State private var section: AppSection = .library
     @State private var importing = false
     @State private var importError: String?
+    @State private var editingCover: MediaItem?
 
     var body: some View {
         ZStack {
@@ -41,10 +42,11 @@ struct ContentView: View {
                             library: library,
                             audio: audio,
                             importing: $importing,
+                            editCover: { editingCover = $0 },
                             openPlayer: { section = .player }
                         )
                     case .player:
-                        NowPlayingScreen(library: library, audio: audio)
+                        NowPlayingScreen(library: library, audio: audio, editCover: { editingCover = $0 })
                     case .settings:
                         SettingsScreen(library: library, audio: audio)
                     }
@@ -66,6 +68,11 @@ struct ContentView: View {
         }
         .onChange(of: audio.currentItemID) { id in
             if let id { library.markPlayed(id) }
+        }
+        .sheet(item: $editingCover) { item in
+            CoverEditor(item: item, library: library, audio: audio)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $importing) {
             AudioDocumentPicker { result in
@@ -101,6 +108,7 @@ private struct LibraryScreen: View {
     @ObservedObject var library: MediaLibrary
     @ObservedObject var audio: AudioPlayer
     @Binding var importing: Bool
+    let editCover: (MediaItem) -> Void
     let openPlayer: () -> Void
     @State private var search = ""
     @State private var filter: LibraryFilter = .all
@@ -229,6 +237,9 @@ private struct LibraryScreen: View {
                 }
                 .buttonStyle(.plain)
                 .contextMenu {
+                    Button { editCover(item) } label: {
+                        Label("Editar capa", systemImage: "photo")
+                    }
                     Button {
                         library.toggleFavorite(item.id)
                     } label: {
