@@ -21,9 +21,10 @@ struct MediaArtwork: View {
         let shape = RoundedRectangle(cornerRadius: size * 0.083)
         ZStack {
             if let cover {
+                AudiampTheme.surface
                 Image(uiImage: cover)
                     .resizable()
-                    .scaledToFill()
+                    .scaledToFit()
             } else {
                 record
             }

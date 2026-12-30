@@ -1,15 +1,15 @@
 import SwiftUI
+import UIKit
 
 struct PlaybackTimeline: View {
     @ObservedObject var audio: AudioPlayer
     let skipInterval: Int
-    @GestureState private var previewFraction: Double? = nil
+    let compact: Bool
+    @GestureState private var scrub: Scrub? = nil
+    @State private var ticks = UISelectionFeedbackGenerator()
 
     private var duration: Double { audio.duration }
-    private var elapsed: Double {
-        if let previewFraction { return previewFraction * duration }
-        return audio.currentTime
-    }
+    private var elapsed: Double { scrub?.target ?? audio.currentTime }
 
     private var remaining: Double { max(0, duration - elapsed) }
 
@@ -34,28 +34,17 @@ struct PlaybackTimeline: View {
         VStack(alignment: .leading, spacing: 0) {
             GeometryReader { geometry in
                 let width = max(1, geometry.size.width)
-                let progress = duration > 0 ? min(1, max(0, elapsed / duration)) : 0
-                WaveformTrack(progress: progress)
+                let span = scrub?.span ?? duration
+                let start = max(0, min(elapsed - span / 2, duration - span))
+                let progress = span > 0 ? min(1, max(0, (elapsed - start) / span)) : 0
+                WaveformTrack(progress: progress, windowStart: start, span: span, zoomed: scrub != nil)
                     .contentShape(Rectangle())
-                    .onTapGesture(coordinateSpace: .local) { location in
-                        guard duration > 0 else { return }
-                        audio.seek(fraction(at: location.x, width: width) * duration)
-                    }
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 8)
-                            .updating($previewFraction) { value, fraction, _ in
-                                guard duration > 0, abs(value.translation.width) > abs(value.translation.height) else { return }
-                                fraction = self.fraction(at: value.location.x, width: width)
-                            }
-                            .onEnded { value in
-                                guard duration > 0, abs(value.translation.width) > abs(value.translation.height) else { return }
-                                audio.seek(fraction(at: value.location.x, width: width) * duration)
-                            }
-                    )
+                    .gesture(scrubbing(width: width))
             }
             .frame(height: 44)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Posição na faixa")
+            .accessibilityHint("Segure e arraste para ajustar. Deslize para cima ou para baixo para saltar o intervalo configurado.")
             .accessibilityValue("\(formatTime(elapsed)) de \(formatTime(duration))")
             .accessibilityAdjustableAction { direction in
                 guard duration > 0 else { return }
@@ -70,10 +59,18 @@ struct PlaybackTimeline: View {
             HStack {
                 Text(formatTime(elapsed)).fontWeight(.bold)
                 Spacer()
+                if scrub != nil {
+                    Text("Ajuste fino")
+                        .font(.caption.bold())
+                        .foregroundStyle(AudiampTheme.accent)
+                    Spacer()
+                }
                 Text(duration > 0 ? "−" + formatTime(remaining) : "–:––")
                     .foregroundStyle(AudiampTheme.secondaryText)
             }
             .font(.footnote.weight(.semibold).monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
             .accessibilityHidden(true)
 
             if audio.kind == .audiobook {
@@ -85,19 +82,76 @@ struct PlaybackTimeline: View {
                         .foregroundStyle(AudiampTheme.secondaryText)
                 }
                 .font(.footnote.weight(.medium))
-                .padding(.top, 8)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .padding(.top, compact ? 0 : 8)
             }
         }
     }
 
-    private func fraction(at x: CGFloat, width: CGFloat) -> Double {
-        Double(min(1, max(0, x / width)))
+    private func scrubbing(width: CGFloat) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.35, maximumDistance: 10)
+            .sequenced(before: DragGesture(minimumDistance: 0))
+            .updating($scrub) { phase, state, _ in
+                guard duration > 0, case .second(true, let drag) = phase else { return }
+                if state == nil {
+                    state = Scrub(origin: audio.currentTime, duration: duration)
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    ticks.prepare()
+                }
+                guard let drag, var session = state else { return }
+                if session.move(drag.translation, width: width) {
+                    ticks.selectionChanged()
+                    ticks.prepare()
+                }
+                state = session
+            }
+            .onEnded { phase in
+                guard case .second(true, let drag?) = phase, var session = scrub else { return }
+                _ = session.move(drag.translation, width: width)
+                if session.target != session.origin {
+                    audio.seek(session.target)
+                }
+            }
+    }
+}
+
+// The finger anchors to the current position, wherever the hold starts.
+private struct Scrub {
+    let origin: Double
+    let duration: Double
+    var span: Double { min(60, duration / 4) }
+    var target: Double
+    private var lastTick: Double
+
+    init(origin: Double, duration: Double) {
+        self.duration = duration
+        self.origin = min(duration, max(0, origin))
+        target = self.origin
+        lastTick = self.origin
+    }
+
+    mutating func move(_ translation: CGSize, width: CGFloat) -> Bool {
+        let x = translation.width
+        guard abs(x) > abs(translation.height) else {
+            target = origin
+            return false
+        }
+        let distance = max(0, abs(x) - 5)
+        let delta = Double(distance / width) * span
+        target = min(duration, max(0, origin + (x < 0 ? -delta : delta)))
+        guard abs(target - lastTick) >= span / 24 else { return false }
+        lastTick = target
+        return true
     }
 }
 
 // A fixed decorative envelope keeps scrubbing immediate even for multi-hour files.
 private struct WaveformTrack: View {
     let progress: Double
+    let windowStart: Double
+    let span: Double
+    let zoomed: Bool
     private static let bars: [CGFloat] = [
         7, 17, 14, 15, 22, 23, 23, 22, 20, 18, 23, 13, 14, 11, 12, 20,
         18, 18, 20, 24, 21, 25, 16, 19, 16, 19, 13, 15, 12, 13, 18, 23,
@@ -107,19 +161,23 @@ private struct WaveformTrack: View {
 
     var body: some View {
         Canvas { context, size in
-            let step = size.width / CGFloat(Self.bars.count)
+            let step = size.width / (zoomed ? 40 : CGFloat(Self.bars.count))
             let cursor = min(size.width - 1.5, max(1.5, CGFloat(progress) * size.width))
             let muted = Color(red: 0.28, green: 0.265, blue: 0.31)
-            for (index, height) in Self.bars.enumerated() {
-                let x = (CGFloat(index) + 0.5) * step
+            let shift = zoomed && span > 0 ? CGFloat(windowStart / span) * 40 : 0
+            for index in 0..<(zoomed ? 41 : Self.bars.count) {
+                let height = Self.bars[(index + Int(shift)) % Self.bars.count] * (zoomed ? 1.4 : 1)
+                let x = (CGFloat(index) + 0.5 - shift.truncatingRemainder(dividingBy: 1)) * step
                 let rect = CGRect(x: x - 1, y: (size.height - height) / 2, width: 2, height: height)
                 context.fill(Path(roundedRect: rect, cornerRadius: 1),
                              with: .color(x < cursor ? AudiampTheme.accent : muted))
             }
-            let thumb = CGRect(x: cursor - 1.5, y: (size.height - 31) / 2, width: 3, height: 31)
+            let height: CGFloat = zoomed ? 42 : 31
+            let thumb = CGRect(x: cursor - 1.5, y: (size.height - height) / 2, width: 3, height: height)
             context.fill(Path(roundedRect: thumb, cornerRadius: 1.5),
                          with: .color(Color(red: 1, green: 0.88, blue: 0.80)))
         }
+        .clipped()
     }
 }
 

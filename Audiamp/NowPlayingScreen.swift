@@ -3,32 +3,27 @@ import SwiftUI
 struct NowPlayingScreen: View {
     @ObservedObject var library: MediaLibrary
     @ObservedObject var audio: AudioPlayer
+    let editCover: (MediaItem) -> Void
     @AppStorage("audiamp.skipInterval") private var skipInterval = 15
     @State private var showQueue = false
     @State private var showSleepTimer = false
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         GeometryReader { proxy in
             if let id = audio.currentItemID {
-                ScrollView {
-                    player(size: proxy.size)
-                        .frame(minHeight: proxy.size.height)
-                }
-                .scrollIndicators(.hidden)
-                .id(id)
+                player(size: proxy.size)
+                    .id(id)
             } else {
-                ScrollView {
-                    VStack(spacing: 16) {
-                        MediaArtwork(title: "Audiamp", kind: .music, size: min(220, proxy.size.width * 0.55))
-                        Text("Nada reproduzindo").font(.title2.bold())
-                        Text("Escolha uma música ou um audiobook na biblioteca.")
-                            .foregroundStyle(AudiampTheme.secondaryText)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(24)
-                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                VStack(spacing: 12) {
+                    MediaArtwork(title: "Audiamp", kind: .music,
+                                 size: min(220, proxy.size.width * 0.55, proxy.size.height * 0.38))
+                    Text("Nada reproduzindo").font(.title2.bold())
+                    Text("Escolha uma música ou um audiobook na biblioteca.")
+                        .foregroundStyle(AudiampTheme.secondaryText)
+                        .multilineTextAlignment(.center)
                 }
+                .padding(.horizontal, 24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(AudiampTheme.playerBackground.ignoresSafeArea())
@@ -45,39 +40,44 @@ struct NowPlayingScreen: View {
 
     @ViewBuilder
     private func player(size: CGSize) -> some View {
-        let inset = min(26, size.width / 15)
-        let width = max(1, size.width - 2 * inset)
-        let landscape = size.width > size.height && width > 540 && !typeSize.isAccessibilitySize
-        let gap = min(19, max(7, (size.height - 630) / 7))
-        let compact = size.height < 630
-        // Leave room for the header, metadata, timeline and both control rows.
-        let controlsHeight: CGFloat = compact ? 304 : 334
-        let estimateHeight: CGFloat = audio.kind == .audiobook ? 24 : 0
-        let side = min(width, max(120, size.height - controlsHeight - estimateHeight - 4 * gap))
-        if landscape {
-            HStack(spacing: 24) {
-                artwork(side: min(width * 0.38, max(150, size.height - 20)))
-                VStack(spacing: 8) {
+        if size.width > size.height && size.width >= 520 {
+            HStack(spacing: 14) {
+                VStack(spacing: 6) {
                     header
-                    controls(compact: true)
+                    fittedArtwork
                 }
+                .frame(width: min(300, size.width * 0.38))
+                controls(compact: true, landscape: true)
             }
-            .padding(.horizontal, inset)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .dynamicTypeSize(...DynamicTypeSize.large)
         } else {
+            let gap = min(19, max(6, (size.height - 540) / 10))
             VStack(spacing: gap) {
                 header
-                artwork(side: side)
-                controls(compact: compact)
+                fittedArtwork
+                controls(compact: size.height < 640, landscape: false)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, inset)
+            .padding(.horizontal, min(26, size.width / 15))
             .padding(.vertical, gap)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        }
+    }
+
+    // Only the artwork takes the remaining space after controls and text are measured.
+    private var fittedArtwork: some View {
+        GeometryReader { space in
+            artwork(side: max(0, min(space.size.width, space.size.height)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     private func artwork(side: CGFloat) -> some View {
         MediaArtwork(title: audio.title, kind: audio.kind, size: side, artworkURL: audio.artworkURL)
-            .simultaneousGesture(
+            .contentShape(Rectangle())
+            .gesture(
                 DragGesture(minimumDistance: 35).onEnded { value in
                     let movement = value.translation
                     guard abs(movement.width) > 60, abs(movement.width) > abs(movement.height) else { return }
@@ -96,12 +96,17 @@ struct NowPlayingScreen: View {
                 Text("REPRODUZINDO AGORA")
                     .font(.system(size: 10, weight: .bold))
                     .tracking(1.4)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
                     .foregroundStyle(AudiampTheme.accent)
                 Text(audio.kind.title).font(.subheadline.bold())
             }
             Spacer(minLength: 0)
             Menu {
                 if let item = library.item(id: audio.currentItemID) {
+                    Button { editCover(item) } label: {
+                        Label("Editar capa", systemImage: "photo")
+                    }
                     Button { library.toggleFavorite(item.id) } label: {
                         Label(item.isFavorite ? "Remover dos favoritos" : "Favoritar",
                               systemImage: item.isFavorite ? "heart.fill" : "heart")
@@ -130,13 +135,13 @@ struct NowPlayingScreen: View {
         }
     }
 
-    private func controls(compact: Bool) -> some View {
-        VStack(spacing: compact ? 8 : 14) {
-            VStack(alignment: .leading, spacing: 4) {
+    private func controls(compact: Bool, landscape: Bool) -> some View {
+        VStack(spacing: landscape ? 3 : (compact ? 8 : 14)) {
+            VStack(alignment: .leading, spacing: landscape ? 0 : 4) {
                 Text(audio.title)
-                    .font(.title.bold())
+                    .font(landscape ? .headline : .title.bold())
                     .tracking(-0.9)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    .lineLimit(compact ? 1 : 2)
                     .minimumScaleFactor(0.85)
                 Text(artist)
                     .font(.subheadline.weight(.medium))
@@ -145,7 +150,7 @@ struct NowPlayingScreen: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            PlaybackTimeline(audio: audio, skipInterval: skipInterval)
+            PlaybackTimeline(audio: audio, skipInterval: skipInterval, compact: landscape)
             transport(compact: compact)
             utilities
         }

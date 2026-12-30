@@ -23,6 +23,7 @@ struct MediaItem: Codable, Identifiable, Hashable {
     var playCount: Int
     var lastPlayedAt: Date?
     var artworkFilename: String?
+    var customArtworkFilename: String?
 }
 
 private struct LegacyAudiobook: Codable {
@@ -135,9 +136,31 @@ final class MediaLibrary: ObservableObject {
     }
 
     func artworkURL(for item: MediaItem) -> URL? {
+        if let name = item.customArtworkFilename {
+            let custom = artworkFolder.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: custom.path) { return custom }
+        }
         guard let filename = item.artworkFilename else { return nil }
         let url = artworkFolder.appendingPathComponent(filename)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    func setCover(_ jpeg: Data?, for id: String, player: AudioPlayer) throws {
+        guard let item = item(id: id) else { return }
+        var filename: String?
+        if let jpeg {
+            try FileManager.default.createDirectory(at: artworkFolder, withIntermediateDirectories: true)
+            let name = UUID().uuidString + ".jpg"
+            try jpeg.write(to: artworkFolder.appendingPathComponent(name), options: .atomic)
+            filename = name
+        }
+        update(id) { $0.customArtworkFilename = filename }
+        if let updated = self.item(id: id) {
+            player.updateArtwork(for: id, url: artworkURL(for: updated))
+        }
+        if let old = item.customArtworkFilename {
+            try? FileManager.default.removeItem(at: artworkFolder.appendingPathComponent(old))
+        }
     }
 
     func item(id: String?) -> MediaItem? {
@@ -163,8 +186,8 @@ final class MediaLibrary: ObservableObject {
     func remove(_ item: MediaItem, player: AudioPlayer) {
         if player.currentItemID == item.id { player.unload() }
         try? FileManager.default.removeItem(at: fileURL(for: item))
-        if let artworkURL = artworkURL(for: item) {
-            try? FileManager.default.removeItem(at: artworkURL)
+        for name in [item.customArtworkFilename, item.artworkFilename].compactMap({ $0 }) {
+            try? FileManager.default.removeItem(at: artworkFolder.appendingPathComponent(name))
         }
         items.removeAll { $0.id == item.id }
         if lastOpenedID == item.id {
