@@ -12,6 +12,21 @@ Offline-first music and audiobook player built with SwiftUI, AVFoundation and Me
 - Dark, high-contrast Audiamp interface inspired by enthusiast audio players
 - Automatic migration from the original audiobook-only catalog
 
+## Install and update with Feather
+
+Add this source once in [Feather](https://github.com/claration/Feather) under Sources:
+
+```text
+https://github.com/vinidyoxes/audiamp-ios/releases/latest/download/feather.json
+```
+
+Each successful build of the latest commit pushed to `main` publishes an unsigned IPA
+and updates the source. Refresh Sources, select Audiamp, then sign and install it.
+Keep the same signing team and bundle identifier and install over the existing app
+to retain local files. Avoid uninstalling Audiamp before updating.
+
+You can also download the IPA directly from [Releases](https://github.com/vinidyoxes/audiamp-ios/releases/latest).
+
 ## Generate the Xcode project
 
 The repository uses [XcodeGen](https://github.com/yonaskolb/XcodeGen):
