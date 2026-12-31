@@ -121,7 +121,10 @@ struct NowPlayingScreen: View {
                     }
                 }
                 if audio.kind == .music {
-                    Button { audio.addBookmark() } label: { Label("Marcar posição", systemImage: "bookmark") }
+                    Button { audio.toggleBookmark() } label: {
+                        Label(audio.currentBookmark == nil ? "Marcar posição" : "Remover marcador",
+                              systemImage: audio.currentBookmark == nil ? "bookmark" : "bookmark.slash")
+                    }
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -265,12 +268,13 @@ struct NowPlayingScreen: View {
             .accessibilityValue(timerActive ? formatTime(audio.sleepTimerRemaining) : "Desativado")
 
             if audio.kind == .audiobook {
-                let marked = audio.bookmarks.contains { abs($0 - audio.currentTime.rounded()) < 2 }
-                Button { audio.addBookmark() } label: {
+                let marked = audio.currentBookmark != nil
+                Button { audio.toggleBookmark() } label: {
                     actionLabel(marked ? "Marcado" : "Marcar",
                                 icon: marked ? "bookmark.fill" : "bookmark", active: marked)
                 }
-                .accessibilityHint("Consulte os marcadores na fila.")
+                .accessibilityLabel(marked ? "Remover marcador" : "Marcar posição")
+                .accessibilityHint(marked ? "Remove o marcador atual." : "Consulte os marcadores na fila.")
             } else if let item = library.item(id: audio.currentItemID) {
                 Button { library.toggleFavorite(item.id) } label: {
                     actionLabel("Favorito", icon: item.isFavorite ? "heart.fill" : "heart", active: item.isFavorite)

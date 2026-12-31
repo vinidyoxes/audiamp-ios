@@ -54,6 +54,7 @@ final class AudioPlayer: ObservableObject {
     @Published private(set) var sleepTimerRemaining: TimeInterval = 0
 
     private var player: AVPlayer?
+    private var pendingSeek: UUID?
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var resumeWork: DispatchWorkItem?
@@ -107,11 +108,14 @@ final class AudioPlayer: ObservableObject {
         timeObserver = newPlayer.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
             queue: .main
-        ) { [weak self, weak newPlayer] time in
+        ) { [weak self, weak newPlayer] _ in
             guard let self, let newPlayer else { return }
             Task { @MainActor in
                 guard self.player === newPlayer else { return }
-                self.currentTime = time.seconds.isFinite ? max(0, time.seconds) : 0
+                // A periodic callback may have been queued before the latest seek.
+                guard self.pendingSeek == nil else { return }
+                let seconds = newPlayer.currentTime().seconds
+                if seconds.isFinite { self.currentTime = max(0, seconds) }
                 let itemDuration = newPlayer.currentItem?.duration.seconds ?? 0
                 self.duration = itemDuration.isFinite ? max(0, itemDuration) : 0
                 self.scheduleProgressSave()
@@ -170,13 +174,27 @@ final class AudioPlayer: ObservableObject {
     func toggle() { isPlaying ? pause() : play() }
 
     func seek(_ seconds: Double) {
-        guard seconds.isFinite else { return }
+        guard let player, seconds.isFinite else { return }
         let value = max(0, duration > 0 ? min(seconds, duration) : seconds)
-        player?.seek(to: CMTime(seconds: value, preferredTimescale: 600),
-                     toleranceBefore: .zero, toleranceAfter: .zero)
+        let request = UUID()
+        pendingSeek = request
         currentTime = value
         saveProgress()
         updateNowPlaying()
+        player.seek(to: CMTime(seconds: value, preferredTimescale: 600),
+                    toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak player] finished in
+            Task { @MainActor in
+                guard let self, let player, self.player === player, self.pendingSeek == request else { return }
+                self.pendingSeek = nil
+                if !finished {
+                    let actual = player.currentTime().seconds
+                    guard actual.isFinite else { return }
+                    self.currentTime = max(0, actual)
+                    self.saveProgress()
+                    self.updateNowPlaying()
+                }
+            }
+        }
     }
 
     func skip(_ seconds: Double) { seek(currentTime + seconds) }
@@ -236,10 +254,20 @@ final class AudioPlayer: ObservableObject {
         }
     }
 
-    func addBookmark() {
+    var currentBookmark: Double? {
+        let position = currentTime.rounded()
+        guard let nearest = bookmarks.min(by: { abs($0 - position) < abs($1 - position) }),
+              abs(nearest - position) < 2 else { return nil }
+        return nearest
+    }
+
+    func toggleBookmark() {
         guard let id = currentItemID else { return }
+        if let existing = currentBookmark {
+            removeBookmark(existing)
+            return
+        }
         let value = max(0, currentTime.rounded())
-        guard !bookmarks.contains(where: { abs($0 - value) < 2 }) else { return }
         bookmarks.append(value)
         bookmarks.sort()
         persistBookmarks(bookmarks, for: id)
@@ -381,6 +409,7 @@ final class AudioPlayer: ObservableObject {
 
     private func tearDownCurrentPlayer(save: Bool) {
         if save { saveProgress() }
+        pendingSeek = nil
         resumeWork?.cancel()
         if let timeObserver, let player { player.removeTimeObserver(timeObserver) }
         timeObserver = nil

@@ -5,7 +5,8 @@ struct PlaybackTimeline: View {
     @ObservedObject var audio: AudioPlayer
     let skipInterval: Int
     let compact: Bool
-    @GestureState private var scrub: Scrub? = nil
+    @State private var scrub: Scrub?
+    @GestureState private var dragging = false
     @State private var ticks = UISelectionFeedbackGenerator()
 
     private var duration: Double { audio.duration }
@@ -34,17 +35,18 @@ struct PlaybackTimeline: View {
         VStack(alignment: .leading, spacing: 0) {
             GeometryReader { geometry in
                 let width = max(1, geometry.size.width)
-                let span = scrub?.span ?? duration
-                let start = max(0, min(elapsed - span / 2, duration - span))
-                let progress = span > 0 ? min(1, max(0, (elapsed - start) / span)) : 0
-                WaveformTrack(progress: progress, windowStart: start, span: span, zoomed: scrub != nil)
+                WaveformTrack(elapsed: elapsed, duration: duration, zoomed: scrub != nil)
                     .contentShape(Rectangle())
                     .gesture(scrubbing(width: width))
+                    .onChange(of: dragging) { active in
+                        // Cancelled touches have no onEnded callback.
+                        if !active { scrub = nil }
+                    }
             }
             .frame(height: 44)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Posição na faixa")
-            .accessibilityHint("Segure e arraste para ajustar. Deslize para cima ou para baixo para saltar o intervalo configurado.")
+            .accessibilityHint("Arraste para ajustar. Deslize para cima ou para baixo para saltar o intervalo configurado.")
             .accessibilityValue("\(formatTime(elapsed)) de \(formatTime(duration))")
             .accessibilityAdjustableAction { direction in
                 guard duration > 0 else { return }
@@ -90,37 +92,40 @@ struct PlaybackTimeline: View {
     }
 
     private func scrubbing(width: CGFloat) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.35, maximumDistance: 10)
-            .sequenced(before: DragGesture(minimumDistance: 0))
-            .updating($scrub) { phase, state, _ in
-                guard duration > 0, case .second(true, let drag) = phase else { return }
-                if state == nil {
-                    state = Scrub(origin: audio.currentTime, duration: duration)
+        DragGesture(minimumDistance: Scrub.threshold)
+            .updating($dragging) { _, active, _ in active = true }
+            .onChanged { drag in
+                guard duration > 0 else { return }
+                if scrub == nil {
+                    guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                     ticks.prepare()
                 }
-                guard let drag, var session = state else { return }
-                if session.move(drag.translation, width: width) {
+                var session = scrub ?? Scrub(origin: audio.currentTime, duration: duration)
+                if session.move(drag.translation.width, width: width) {
                     ticks.selectionChanged()
                     ticks.prepare()
                 }
-                state = session
+                scrub = session
             }
-            .onEnded { phase in
-                guard case .second(true, let drag?) = phase, var session = scrub else { return }
-                _ = session.move(drag.translation, width: width)
+            .onEnded { _ in
+                // Commit exactly the displayed preview, ignoring lift-off drift.
+                guard let session = scrub else { return }
                 if session.target != session.origin {
                     audio.seek(session.target)
                 }
+                scrub = nil
             }
     }
 }
 
-// The finger anchors to the current position, wherever the hold starts.
+// A small movement threshold ignores taps without delaying a deliberate drag.
 private struct Scrub {
+    static let threshold: CGFloat = 4
     let origin: Double
     let duration: Double
-    var span: Double { min(60, duration / 4) }
+    static func fineSpan(_ duration: Double) -> Double { min(60, duration / 4) }
+    var span: Double { Self.fineSpan(duration) }
     var target: Double
     private var lastTick: Double
 
@@ -131,13 +136,8 @@ private struct Scrub {
         lastTick = self.origin
     }
 
-    mutating func move(_ translation: CGSize, width: CGFloat) -> Bool {
-        let x = translation.width
-        guard abs(x) > abs(translation.height) else {
-            target = origin
-            return false
-        }
-        let distance = max(0, abs(x) - 5)
+    mutating func move(_ x: CGFloat, width: CGFloat) -> Bool {
+        let distance = max(0, abs(x) - Self.threshold)
         let delta = Double(distance / width) * span
         target = min(duration, max(0, origin + (x < 0 ? -delta : delta)))
         guard abs(target - lastTick) >= span / 24 else { return false }
@@ -148,9 +148,8 @@ private struct Scrub {
 
 // A fixed decorative envelope keeps scrubbing immediate even for multi-hour files.
 private struct WaveformTrack: View {
-    let progress: Double
-    let windowStart: Double
-    let span: Double
+    let elapsed: Double
+    let duration: Double
     let zoomed: Bool
     private static let bars: [CGFloat] = [
         7, 17, 14, 15, 22, 23, 23, 22, 20, 18, 23, 13, 14, 11, 12, 20,
@@ -161,13 +160,18 @@ private struct WaveformTrack: View {
 
     var body: some View {
         Canvas { context, size in
-            let step = size.width / (zoomed ? 40 : CGFloat(Self.bars.count))
-            let cursor = min(size.width - 1.5, max(1.5, CGFloat(progress) * size.width))
+            let cursor = size.width / 2
             let muted = Color(red: 0.28, green: 0.265, blue: 0.31)
-            let shift = zoomed && span > 0 ? CGFloat(windowStart / span) * 40 : 0
-            for index in 0..<(zoomed ? 41 : Self.bars.count) {
-                let height = Self.bars[(index + Int(shift)) % Self.bars.count] * (zoomed ? 1.4 : 1)
-                let x = (CGFloat(index) + 0.5 - shift.truncatingRemainder(dividingBy: 1)) * step
+            // Keep each bar tied to the same instant at either zoom level.
+            let secondsPerBar = max(0.001, Scrub.fineSpan(duration) / 40)
+            let position = max(0, elapsed / secondsPerBar)
+            let count = zoomed ? 40 : Self.bars.count
+            let step = size.width / CGFloat(count)
+            let first = max(0, Int(position) - count / 2)
+            for index in first...(first + count) {
+                guard Double(index) * secondsPerBar <= duration else { break }
+                let height = Self.bars[index % Self.bars.count] * (zoomed ? 1.4 : 1)
+                let x = cursor + CGFloat(Double(index) - position) * step
                 let rect = CGRect(x: x - 1, y: (size.height - height) / 2, width: 2, height: height)
                 context.fill(Path(roundedRect: rect, cornerRadius: 1),
                              with: .color(x < cursor ? AudiampTheme.accent : muted))
